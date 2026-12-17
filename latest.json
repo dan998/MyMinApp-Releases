@@ -1,0 +1,12 @@
+{
+  "status": "pending",
+  "appName": "MyMinApp Upgrade",
+  "packageName": "com.example.myminapp.upgrade",
+  "versionName": "1.4.4",
+  "versionCode": 10,
+  "apkFileName": "MyMinApp-Upgrade.apk",
+  "apkUrl": "",
+  "apkSha256": "",
+  "signingCertificateSha256": "D5:A7:FE:46:F2:B8:12:E8:4A:6F:C1:1E:C3:40:BB:26:9D:46:B4:9A:80:66:18:8B:D2:2B:DB:4C:70:1D:22:5C",
+  "releaseNotes": "Release asset not yet published. This manifest will be activated only after the signed APK is verified."
+}
