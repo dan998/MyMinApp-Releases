@@ -1,8 +1,12 @@
 name: Verify and publish latest APK metadata
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Published release tag to verify
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -10,6 +14,8 @@ permissions:
 jobs:
   verify-apk:
     runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ inputs.tag_name }}
     steps:
       - name: Check out release repository
         uses: actions/checkout@v4
@@ -24,7 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${GITHUB_REF_NAME}" \
+          gh release download "${TAG_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "MyMinApp-Upgrade.apk"
           test -s MyMinApp-Upgrade.apk
@@ -52,8 +58,8 @@ jobs:
           test "$CERT_HEX" = "$EXPECTED_CERT"
 
           SHA256="$(sha256sum MyMinApp-Upgrade.apk | awk '{print $1}')"
-          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MyMinApp-Upgrade.apk"
-          RELEASE_NOTES="$(gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body)"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/MyMinApp-Upgrade.apk"
+          RELEASE_NOTES="$(gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body)"
           {
             echo "version_code=$VERSION_CODE"
             echo "version_name=$VERSION_NAME"
@@ -86,5 +92,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add latest.json
-          git commit -m "Publish verified metadata for ${GITHUB_REF_NAME}"
+          git commit -m "Publish verified metadata for ${TAG_NAME}"
           git push
