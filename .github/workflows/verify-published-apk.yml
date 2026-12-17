@@ -1,0 +1,88 @@
+name: Verify and publish latest APK metadata
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  verify-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release repository
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install APK inspection tools
+        run: sdkmanager "build-tools;35.0.0"
+
+      - name: Download release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "MyMinApp-Upgrade.apk"
+          test -s MyMinApp-Upgrade.apk
+
+      - name: Verify package, version, signature and checksum
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          BADGING="$("$TOOLS/aapt" dump badging MyMinApp-Upgrade.apk)"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")"
+          VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+          test "$PACKAGE" = "com.example.myminapp.upgrade"
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+
+          "$TOOLS/apksigner" verify --verbose --print-certs MyMinApp-Upgrade.apk
+          CERT_LINE="$("$TOOLS/apksigner" verify --print-certs MyMinApp-Upgrade.apk | grep -m1 'certificate SHA-256 digest:')"
+          CERT_HEX="$(printf '%s' "$CERT_LINE" | sed 's/.*digest: *//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT="d5a7fe46f2b812e84a6fc11ec340bb269d46b49a8066188bd22bdb4c701d225c"
+          test "$CERT_HEX" = "$EXPECTED_CERT"
+
+          SHA256="$(sha256sum MyMinApp-Upgrade.apk | awk '{print $1}')"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MyMinApp-Upgrade.apk"
+          RELEASE_NOTES="$(gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body)"
+          {
+            echo "version_code=$VERSION_CODE"
+            echo "version_name=$VERSION_NAME"
+            echo "sha256=$SHA256"
+            echo "apk_url=$APK_URL"
+          } >> "$GITHUB_OUTPUT"
+
+          export VERSION_CODE VERSION_NAME SHA256 APK_URL RELEASE_NOTES
+          python3 - <<'PY'
+          import json, os
+          data = {
+              "status": "published",
+              "appName": "MyMinApp Upgrade",
+              "packageName": "com.example.myminapp.upgrade",
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "apkFileName": "MyMinApp-Upgrade.apk",
+              "apkUrl": os.environ["APK_URL"],
+              "apkSha256": os.environ["SHA256"],
+              "signingCertificateSha256": "D5:A7:FE:46:F2:B8:12:E8:4A:6F:C1:1E:C3:40:BB:26:9D:46:B4:9A:80:66:18:8B:D2:2B:DB:4C:70:1D:22:5C",
+              "releaseNotes": os.environ.get("RELEASE_NOTES", "")
+          }
+          with open("latest.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Commit verified latest release metadata
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          git commit -m "Publish verified metadata for ${GITHUB_REF_NAME}"
+          git push
