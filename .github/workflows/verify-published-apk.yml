@@ -31,6 +31,8 @@ jobs:
 
       - name: Verify package, version, signature and checksum
         id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
